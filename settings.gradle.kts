@@ -1,4 +1,5 @@
 pluginManagement {
+//  includeBuild("D:\\nitr\\control flow obfuscation\\code\\Gradle-Plugin-template")
   repositories {
     google {
       content {

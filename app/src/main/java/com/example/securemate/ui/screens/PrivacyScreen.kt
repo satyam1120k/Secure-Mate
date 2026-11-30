@@ -153,7 +153,7 @@ fun PrivacyScreen(
 
                         PermissionExplanationItem(
                             permission = "QUERY_ALL_PACKAGES",
-                            purpose = "Required strictly to audit installed app manifests for target SDK versions, requested permissions, and debug flags to calculate application risk scores."
+                            purpose = "Required strictly on-device to audit installed apps, granted vs. declared permissions, install sources, signing certificates, APK payloads, and exported components."
                         )
 
                         Spacer(modifier = Modifier.height(10.dp))

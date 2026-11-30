@@ -8,6 +8,7 @@ import com.example.securemate.data.repository.AssessmentState
 import com.example.securemate.data.repository.SecurityAssessmentRepository
 import com.example.securemate.data.repository.SecurityScanRepository
 import com.example.securemate.domain.model.AppSecurityInfo
+import com.example.securemate.domain.model.AppVerdict
 import com.example.securemate.domain.model.PasswordStrengthResult
 import com.example.securemate.domain.model.PhishingAnalysisResult
 import com.example.securemate.domain.model.RiskLevel
@@ -43,15 +44,20 @@ class DashboardViewModel(
             assessmentRepository.performFullScan()
         }
     }
+
+    fun requestAppFilter(filter: AppFilter) {
+        assessmentRepository.requestAppFilter(filter.name)
+    }
 }
 
 // 2. App Security Filter & ViewModel
 enum class AppFilter(val label: String) {
     ALL("All"),
+    HARMFUL("Harmful"),
+    CAUTION("Caution"),
+    SECURE("Secure"),
+    SIDELOADED("Sideloaded"),
     USER_APPS("User Apps"),
-    HIGH_RISK("High Risk"),
-    MODERATE_RISK("Moderate"),
-    LOW_RISK("Low Risk"),
     SYSTEM_APPS("System Apps")
 }
 
@@ -66,6 +72,20 @@ class AppSecurityViewModel(
 
     private val _activeFilter = MutableStateFlow(AppFilter.ALL)
     val activeFilter: StateFlow<AppFilter> = _activeFilter.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            assessmentRepository.requestedAppFilterName.collect { filterName ->
+                if (filterName != null) {
+                    val matched = AppFilter.values().find { it.name == filterName }
+                    if (matched != null) {
+                        _activeFilter.value = matched
+                    }
+                    assessmentRepository.consumeRequestedAppFilter()
+                }
+            }
+        }
+    }
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
@@ -84,13 +104,16 @@ class AppSecurityViewModel(
                 AppFilter.ALL -> true
                 AppFilter.USER_APPS -> !app.isSystemApp
                 AppFilter.SYSTEM_APPS -> app.isSystemApp
-                AppFilter.HIGH_RISK -> app.riskLevel == RiskLevel.HIGH || app.riskLevel == RiskLevel.CRITICAL
-                AppFilter.MODERATE_RISK -> app.riskLevel == RiskLevel.MODERATE
-                AppFilter.LOW_RISK -> app.riskLevel == RiskLevel.LOW
+                AppFilter.HARMFUL -> app.verdict == AppVerdict.HARMFUL
+                AppFilter.CAUTION -> app.verdict == AppVerdict.CAUTION
+                AppFilter.SECURE -> app.verdict == AppVerdict.SECURE
+                AppFilter.SIDELOADED -> !app.isSystemApp && app.isSideloaded
             }
 
             val matchesQuery = if (query.isEmpty()) true else {
-                app.appName.lowercase().contains(query) || app.packageName.lowercase().contains(query)
+                app.appName.lowercase().contains(query) ||
+                    app.packageName.lowercase().contains(query) ||
+                    app.harmfulPermissions.any { it.simpleName.lowercase().contains(query) }
             }
 
             matchesFilter && matchesQuery
@@ -109,6 +132,10 @@ class ScanViewModel(
         viewModelScope.launch {
             assessmentRepository.performFullScan()
         }
+    }
+
+    fun requestAppFilter(filter: AppFilter) {
+        assessmentRepository.requestAppFilter(filter.name)
     }
 }
 

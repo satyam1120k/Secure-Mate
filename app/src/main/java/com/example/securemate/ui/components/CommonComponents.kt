@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -39,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.securemate.domain.model.AppVerdict
 import com.example.securemate.domain.model.RiskLevel
 import com.example.securemate.domain.model.ScoreCategoryBreakdown
 import com.example.securemate.ui.theme.CyanAccent
@@ -177,8 +181,30 @@ fun RiskBadge(
 }
 
 @Composable
+fun VerdictBadge(
+    verdict: AppVerdict,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = verdict.color.copy(alpha = 0.15f),
+        shape = RoundedCornerShape(8.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, verdict.color.copy(alpha = 0.35f)),
+        modifier = modifier
+    ) {
+        Text(
+            text = verdict.badgeText,
+            color = verdict.color,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@Composable
 fun ScoreBreakdownRow(
     breakdown: ScoreCategoryBreakdown,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val iconColor = when (breakdown.statusIcon) {
@@ -192,7 +218,12 @@ fun ScoreBreakdownRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .then(
+                if (onClick != null) Modifier.clickable { onClick() } else Modifier
+            )
+            .padding(vertical = 8.dp, horizontal = 4.dp)
+            .testTag("breakdown_row_${breakdown.category.lowercase().replace(" ", "_")}")
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -228,12 +259,23 @@ fun ScoreBreakdownRow(
             }
         }
 
-        Text(
-            text = "${breakdown.earnedScore}/${breakdown.maxScore}",
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "${breakdown.earnedScore}/${breakdown.maxScore}",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (onClick != null) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "View ${breakdown.category} details",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
     }
 }
 

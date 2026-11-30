@@ -198,6 +198,8 @@ fun SecureMateApp(
                 val assessmentState by dashboardViewModel.assessmentState.collectAsStateWithLifecycle()
                 DeviceSecurityScreen(
                     deviceInfo = assessmentState.deviceInfo,
+                    securityScore = assessmentState.securityScore,
+                    onNavigateToChecklist = { navController.navigate(Screen.Checklist.route) },
                     onBack = { navController.popBackStack() }
                 )
             }

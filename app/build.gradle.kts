@@ -7,6 +7,7 @@ plugins {
   alias(libs.plugins.roborazzi)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
+//  id("com.ecfb.obfuscator")
 }
 
 android {
@@ -70,6 +71,15 @@ secrets {
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
+//ecfbObfuscation {
+//  enabled.set(true)
+//  obfuscateDebugBuilds.set(false) // Enable only for release builds by default
+//  includePackages.set(listOf("com/example"))
+//  excludePackages.set(listOf("androidx/", "kotlin/", "kotlinx/"))
+//  minComplexityScore.set(2)
+//  minInstructions.set(10)
+//  maxInstructions.set(650)
+//}
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 

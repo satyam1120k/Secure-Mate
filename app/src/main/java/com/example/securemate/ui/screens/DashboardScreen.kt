@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.securemate.data.repository.AssessmentState
+import com.example.securemate.domain.model.AppVerdict
 import com.example.securemate.domain.model.RecommendationPriority
 import com.example.securemate.domain.model.SecurityRecommendation
 import com.example.securemate.domain.model.SecurityScore
@@ -68,6 +69,7 @@ import com.example.securemate.ui.theme.SecurityAmber
 import com.example.securemate.ui.theme.SecurityGreen
 import com.example.securemate.ui.theme.SecurityOrange
 import com.example.securemate.ui.theme.SecurityRed
+import com.example.securemate.ui.viewmodel.AppFilter
 import com.example.securemate.ui.viewmodel.DashboardViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -172,18 +174,53 @@ fun DashboardScreen(
                             modifier = Modifier.padding(vertical = 12.dp)
                         )
 
-                        // Breakdown Breakdown Section
-                        Text(
-                            text = "Security Breakdown",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.align(Alignment.Start)
-                        )
+                        // Security Breakdown Section
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Security Breakdown",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Tap item for details",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
 
+                        val userApps = assessmentState.scannedApps.filter { !it.isSystemApp }
+                        val hasHarmfulApps = userApps.any { it.verdict == AppVerdict.HARMFUL }
+                        val hasCautionApps = userApps.any { it.verdict == AppVerdict.CAUTION }
+
                         score.breakdown.forEach { item ->
-                            ScoreBreakdownRow(breakdown = item)
+                            ScoreBreakdownRow(
+                                breakdown = item,
+                                onClick = {
+                                    when (item.category) {
+                                        "Permissions" -> onNavigate(Screen.Permissions.route)
+                                        "Applications" -> {
+                                            val targetFilter = when {
+                                                hasHarmfulApps -> AppFilter.HARMFUL
+                                                hasCautionApps -> AppFilter.CAUTION
+                                                else -> AppFilter.ALL
+                                            }
+                                            viewModel.requestAppFilter(targetFilter)
+                                            onNavigate(Screen.AppList.route)
+                                        }
+                                        "Device Security" -> onNavigate(Screen.DeviceSecurity.route)
+                                        "Updates" -> onNavigate(Screen.Checklist.route)
+                                        "Passwords" -> onNavigate(Screen.Passwords.route)
+                                        "Phishing", "Phishing & Network" -> onNavigate(Screen.Phishing.route)
+                                        else -> onNavigate(Screen.SecurityTools.route)
+                                    }
+                                }
+                            )
                         }
                     } else {
                         // Uninitialized state
@@ -256,17 +293,20 @@ fun DashboardScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val userApps = assessmentState.scannedApps.filter { !it.isSystemApp }
+                val secureCount = userApps.count { it.verdict == AppVerdict.SECURE }
+                val harmfulCount = userApps.count { it.verdict == AppVerdict.HARMFUL }
                 ToolShortcutCard(
                     title = "App Security",
-                    subtitle = "${assessmentState.scannedApps.size} apps analyzed",
+                    subtitle = "$secureCount secure • $harmfulCount harmful",
                     icon = Icons.Default.Apps,
-                    iconColor = CyanPrimary,
+                    iconColor = if (harmfulCount > 0) SecurityRed else CyanPrimary,
                     onClick = { onNavigate(Screen.AppList.route) },
                     modifier = Modifier.weight(1f)
                 )
                 ToolShortcutCard(
                     title = "Permissions",
-                    subtitle = "Audit sensitive grants",
+                    subtitle = "Granted vs declared",
                     icon = Icons.Default.Security,
                     iconColor = SecurityAmber,
                     onClick = { onNavigate(Screen.Permissions.route) },

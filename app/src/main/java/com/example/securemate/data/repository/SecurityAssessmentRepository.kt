@@ -2,9 +2,9 @@ package com.example.securemate.data.repository
 
 import android.content.Context
 import com.example.securemate.domain.model.AppSecurityInfo
+import com.example.securemate.domain.model.AppVerdict
 import com.example.securemate.domain.model.DeviceSecurityInfo
 import com.example.securemate.domain.model.PermissionInfo
-import com.example.securemate.domain.model.RiskLevel
 import com.example.securemate.domain.model.SecurityChecklistItem
 import com.example.securemate.domain.model.SecurityRecommendation
 import com.example.securemate.domain.model.SecurityScanRecord
@@ -43,44 +43,57 @@ class SecurityAssessmentRepository(
     private val _assessmentState = MutableStateFlow(AssessmentState())
     val assessmentState: StateFlow<AssessmentState> = _assessmentState.asStateFlow()
 
+    private val _requestedAppFilterName = MutableStateFlow<String?>(null)
+    val requestedAppFilterName: StateFlow<String?> = _requestedAppFilterName.asStateFlow()
+
+    fun requestAppFilter(filterName: String) {
+        _requestedAppFilterName.value = filterName
+    }
+
+    fun consumeRequestedAppFilter(): String? {
+        val current = _requestedAppFilterName.value
+        _requestedAppFilterName.value = null
+        return current
+    }
+
     suspend fun performFullScan(
         onProgressUpdate: ((stage: String, progress: Float) -> Unit)? = null
     ): SecurityScore = withContext(Dispatchers.IO) {
         _assessmentState.value = _assessmentState.value.copy(
             isScanning = true,
             scanProgress = 0.05f,
-            currentScanStage = "Scanning installed applications..."
+            currentScanStage = "Inspecting installed apps, APKs, signatures & install sources..."
         )
-        onProgressUpdate?.invoke("Scanning installed applications...", 0.1f)
+        onProgressUpdate?.invoke("Inspecting installed apps, APKs & signatures...", 0.1f)
 
-        // Stage 1: Applications
+        // Stage 1: Deep Application, APK & Certificate Scan
         val apps = appAnalyzer.getInstalledAppsSecurity()
         _assessmentState.value = _assessmentState.value.copy(
             scanProgress = 0.35f,
             scannedApps = apps,
-            currentScanStage = "Analyzing granted permissions..."
+            currentScanStage = "Auditing granted runtime & special device permissions..."
         )
-        onProgressUpdate?.invoke("Analyzing granted permissions...", 0.35f)
+        onProgressUpdate?.invoke("Auditing granted runtime & special permissions...", 0.35f)
 
-        // Stage 2: Permissions
+        // Stage 2: Granted & Harmful Permissions Analysis
         val permissions = PermissionAnalyzer.analyzePermissions(apps)
         _assessmentState.value = _assessmentState.value.copy(
             scanProgress = 0.55f,
             analyzedPermissions = permissions,
-            currentScanStage = "Inspecting device security configuration..."
+            currentScanStage = "Checking device encryption, SELinux, root & network posture..."
         )
-        onProgressUpdate?.invoke("Inspecting device security configuration...", 0.55f)
+        onProgressUpdate?.invoke("Checking device encryption, SELinux & network...", 0.55f)
 
-        // Stage 3: Device Security
-        val deviceInfo = deviceInspector.inspectDevice()
+        // Stage 3: Full Android Device Inspection
+        val deviceInfo = deviceInspector.inspectDevice(scannedApps = apps)
         val checklist = deviceInspector.generateSecurityChecklist(deviceInfo)
         _assessmentState.value = _assessmentState.value.copy(
             scanProgress = 0.75f,
             deviceInfo = deviceInfo,
             checklistItems = checklist,
-            currentScanStage = "Calculating composite risk score..."
+            currentScanStage = "Classifying secure vs. harmful apps & recommendations..."
         )
-        onProgressUpdate?.invoke("Calculating composite risk score...", 0.75f)
+        onProgressUpdate?.invoke("Classifying secure vs. harmful apps...", 0.75f)
 
         // Stage 4: Risk Scoring & Recommendations
         val score = SecurityRiskEngine.calculateOverallSecurityScore(
@@ -95,7 +108,7 @@ class SecurityAssessmentRepository(
         val timestamp = System.currentTimeMillis()
 
         // Stage 5: Save to Room DB
-        val highRiskCount = apps.count { !it.isSystemApp && (it.riskLevel == RiskLevel.HIGH || it.riskLevel == RiskLevel.CRITICAL) }
+        val harmfulCount = apps.count { !it.isSystemApp && it.verdict == AppVerdict.HARMFUL }
         val scanRecord = SecurityScanRecord(
             timestamp = timestamp,
             overallScore = score.overallScore,
@@ -105,14 +118,14 @@ class SecurityAssessmentRepository(
             deviceScore = score.deviceScore,
             passwordScore = score.passwordScore,
             totalAppsScanned = apps.size,
-            highRiskAppsCount = highRiskCount
+            highRiskAppsCount = harmfulCount
         )
         scanHistoryRepository.saveScan(scanRecord)
 
         _assessmentState.value = _assessmentState.value.copy(
             isScanning = false,
             scanProgress = 1.0f,
-            currentScanStage = "Scan completed successfully",
+            currentScanStage = "Full device & app security audit completed",
             securityScore = score,
             scannedApps = apps,
             analyzedPermissions = permissions,

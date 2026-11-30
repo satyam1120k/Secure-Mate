@@ -6,6 +6,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,13 +20,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -48,12 +48,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.securemate.domain.model.AppSecurityInfo
-import com.example.securemate.domain.model.RiskLevel
-import com.example.securemate.ui.components.RiskBadge
-import com.example.securemate.ui.navigation.Screen
+import com.example.securemate.domain.model.AppVerdict
+import com.example.securemate.ui.components.VerdictBadge
 import com.example.securemate.ui.theme.CyanPrimary
 import com.example.securemate.ui.theme.SecurityAmber
 import com.example.securemate.ui.theme.SecurityGreen
+import com.example.securemate.ui.theme.SecurityOrange
 import com.example.securemate.ui.theme.SecurityRed
 import com.example.securemate.ui.viewmodel.AppFilter
 import com.example.securemate.ui.viewmodel.AppSecurityViewModel
@@ -70,8 +70,9 @@ fun AppListScreen(
 
     val filteredApps = viewModel.getFilteredApps(assessmentState.scannedApps)
     val userApps = assessmentState.scannedApps.filter { !it.isSystemApp }
-    val highRiskCount = userApps.count { it.riskLevel == RiskLevel.HIGH || it.riskLevel == RiskLevel.CRITICAL }
-    val moderateRiskCount = userApps.count { it.riskLevel == RiskLevel.MODERATE }
+    val secureCount = userApps.count { it.verdict == AppVerdict.SECURE }
+    val cautionCount = userApps.count { it.verdict == AppVerdict.CAUTION }
+    val harmfulCount = userApps.count { it.verdict == AppVerdict.HARMFUL }
 
     Column(
         modifier = modifier
@@ -83,7 +84,7 @@ fun AppListScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { viewModel.setSearchQuery(it) },
-                placeholder = { Text("Search installed applications...") },
+                placeholder = { Text("Search apps, packages, or harmful permissions...") },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
@@ -133,7 +134,7 @@ fun AppListScreen(
             }
         }
 
-        // 3. Stats Summary Strip
+        // 3. Stats Summary Strip (User Apps: Secure vs Caution vs Harmful)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -141,21 +142,27 @@ fun AppListScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             MetricPill(
-                label = "Total Apps",
-                count = assessmentState.scannedApps.size.toString(),
+                label = "Total (${assessmentState.scannedApps.size})",
+                count = userApps.size.toString(),
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f)
             )
             MetricPill(
-                label = "High Risk",
-                count = highRiskCount.toString(),
-                color = SecurityRed,
+                label = "Secure",
+                count = secureCount.toString(),
+                color = SecurityGreen,
                 modifier = Modifier.weight(1f)
             )
             MetricPill(
-                label = "Moderate Risk",
-                count = moderateRiskCount.toString(),
+                label = "Caution",
+                count = cautionCount.toString(),
                 color = SecurityAmber,
+                modifier = Modifier.weight(1f)
+            )
+            MetricPill(
+                label = "Harmful",
+                count = harmfulCount.toString(),
+                color = SecurityRed,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -219,7 +226,7 @@ fun MetricPill(
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
         ) {
             Text(
                 text = count,
@@ -230,24 +237,30 @@ fun MetricPill(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppItemCard(
     app: AppSecurityInfo,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val grantedHarmful = app.grantedHarmfulPermissions
+    val declaredHarmful = app.harmfulPermissions
+
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            if (app.verdict == AppVerdict.HARMFUL) SecurityRed.copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -258,19 +271,18 @@ fun AppItemCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(14.dp)
         ) {
-            // Monogram app icon placeholder with initial
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(46.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .background(app.verdict.color.copy(alpha = 0.16f))
             ) {
                 Text(
                     text = app.appName.firstOrNull()?.uppercase() ?: "A",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                    color = app.verdict.color
                 )
             }
 
@@ -291,13 +303,13 @@ fun AppItemCard(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    RiskBadge(riskLevel = app.riskLevel)
+                    VerdictBadge(verdict = app.verdict)
                 }
 
                 Spacer(modifier = Modifier.height(2.dp))
 
                 Text(
-                    text = app.packageName,
+                    text = "${app.packageName} • ${app.installSourceLabel}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
@@ -305,9 +317,9 @@ fun AppItemCard(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (app.isSystemApp) {
                         SmallTag(text = "System", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -315,16 +327,43 @@ fun AppItemCard(
                         SmallTag(text = "User App", color = CyanPrimary)
                     }
 
-                    if (app.targetSdk != null) {
-                        SmallTag(text = "Target SDK ${app.targetSdk}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (app.isSideloaded && !app.isSystemApp) {
+                        SmallTag(text = "Sideloaded", color = SecurityOrange)
                     }
 
-                    if (app.dangerousPermissions.isNotEmpty()) {
+                    if (grantedHarmful.isNotEmpty()) {
                         SmallTag(
-                            text = "${app.dangerousPermissions.size} sensitive",
-                            color = if (app.dangerousPermissions.size >= 4) SecurityRed else SecurityAmber
+                            text = "${grantedHarmful.size} harmful granted",
+                            color = SecurityRed
                         )
+                    } else if (declaredHarmful.isNotEmpty()) {
+                        SmallTag(
+                            text = "${declaredHarmful.size} harmful (not granted)",
+                            color = SecurityAmber
+                        )
+                    } else {
+                        SmallTag(text = "No harmful permissions", color = SecurityGreen)
                     }
+
+                    if (app.isDebuggable || app.isDebugSigned) {
+                        SmallTag(text = "Debug Build", color = SecurityRed)
+                    }
+                    if (app.hasActiveAccessibilityService || app.hasActiveDeviceAdmin || app.hasActiveNotificationListener) {
+                        SmallTag(text = "Active Privilege", color = SecurityRed)
+                    }
+                }
+
+                if (grantedHarmful.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val previewPerms = grantedHarmful.take(3).joinToString(", ") { it.simpleName }
+                    val extra = if (grantedHarmful.size > 3) " +${grantedHarmful.size - 3} more" else ""
+                    Text(
+                        text = "Harmful granted: $previewPerms$extra",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SecurityRed,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
                 }
             }
         }

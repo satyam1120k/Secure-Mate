@@ -1,11 +1,8 @@
 package com.example.securemate.ui.screens
 
-import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,9 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Divider
@@ -55,6 +50,7 @@ import com.example.securemate.domain.model.PermissionInfo
 import com.example.securemate.security.permissions.PermissionAnalyzer
 import com.example.securemate.ui.theme.CyanPrimary
 import com.example.securemate.ui.theme.SecurityAmber
+import com.example.securemate.ui.theme.SecurityGreen
 import com.example.securemate.ui.theme.SecurityOrange
 import com.example.securemate.ui.theme.SecurityRed
 
@@ -90,14 +86,14 @@ fun PermissionScreen(
         ) {
             item {
                 Text(
-                    text = "High-Risk & Sensitive Grants",
+                    text = "Harmful & Sensitive Permission Grants",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Review which installed applications have requested access to private device sensors, messages, and locations.",
+                    text = "Shows which apps actively hold GRANTED harmful permissions versus apps that only declare them in their manifest.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -110,7 +106,7 @@ fun PermissionScreen(
                         try {
                             val intent = PermissionAnalyzer.createReviewIntent(context, perm.name)
                             context.startActivity(intent)
-                        } catch (e: Exception) {
+                        } catch (_: Exception) {
                             Toast.makeText(context, "Cannot open permission settings", Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -140,7 +136,8 @@ fun PermissionCardItem(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            if (permissionInfo.appsGrantedCount > 0) permissionInfo.harmLevel.color.copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -158,7 +155,8 @@ fun PermissionCardItem(
                             text = permissionInfo.simpleName,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
@@ -166,7 +164,7 @@ fun PermissionCardItem(
                             color = badgeColor.copy(alpha = 0.15f)
                         ) {
                             Text(
-                                text = permissionInfo.classification.title,
+                                text = permissionInfo.harmLevel.label,
                                 color = badgeColor,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
@@ -175,11 +173,18 @@ fun PermissionCardItem(
                         }
                     }
                     Spacer(modifier = Modifier.height(2.dp))
+                    val countText = when {
+                        permissionInfo.appsUsingCount == 0 -> "No user apps requesting"
+                        permissionInfo.appsGrantedCount > 0 ->
+                            "${permissionInfo.appsGrantedCount} granted • ${permissionInfo.appsUsingCount} total requesting"
+                        else -> "0 granted • ${permissionInfo.appsUsingCount} declared only"
+                    }
                     Text(
-                        text = if (permissionInfo.appsUsingCount == 0) "No user apps requesting"
-                        else "${permissionInfo.appsUsingCount} user app(s) requesting",
+                        text = countText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (permissionInfo.appsUsingCount > 0) badgeColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (permissionInfo.appsGrantedCount > 0) SecurityRed
+                        else if (permissionInfo.appsUsingCount > 0) badgeColor
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = if (permissionInfo.appsUsingCount > 0) FontWeight.SemiBold else FontWeight.Normal
                     )
                 }
@@ -205,7 +210,7 @@ fun PermissionCardItem(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "Why It Matters:",
+                        text = "Why It Is Harmful:",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -216,22 +221,43 @@ fun PermissionCardItem(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    if (permissionInfo.apps.isNotEmpty()) {
+                    if (permissionInfo.appGrants.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Installed Apps Requesting This:",
+                            text = "Apps With This Permission:",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(4.dp))
-                        permissionInfo.apps.forEach { appName ->
-                            Text(
-                                text = "• $appName",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(vertical = 2.dp)
-                            )
+                        permissionInfo.appGrants.forEach { grant ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "• ${grant.appName}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                val statusColor = if (grant.isGranted) SecurityRed else SecurityGreen
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = statusColor.copy(alpha = 0.14f)
+                                ) {
+                                    Text(
+                                        text = if (grant.isGranted) "GRANTED" else "DENIED",
+                                        color = statusColor,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                     }
 

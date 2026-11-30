@@ -1,9 +1,9 @@
 package com.example.securemate.security.recommendations
 
 import com.example.securemate.domain.model.AppSecurityInfo
+import com.example.securemate.domain.model.AppVerdict
 import com.example.securemate.domain.model.DeviceSecurityInfo
 import com.example.securemate.domain.model.RecommendationPriority
-import com.example.securemate.domain.model.RiskLevel
 import com.example.securemate.domain.model.SecurityRecommendation
 
 object SecurityRecommendationEngine {
@@ -15,7 +15,7 @@ object SecurityRecommendationEngine {
         val recommendations = mutableListOf<SecurityRecommendation>()
         val userApps = apps.filter { !it.isSystemApp }
 
-        // 1. Device Lock Screen (Critical / High)
+        // 1. Device Lock Screen (High)
         if (!deviceInfo.isKeyguardSecure) {
             recommendations.add(
                 SecurityRecommendation(
@@ -29,69 +29,107 @@ object SecurityRecommendationEngine {
             )
         }
 
-        // 2. High Risk Applications (High)
-        val highRiskApps = userApps.filter { it.riskLevel == RiskLevel.HIGH || it.riskLevel == RiskLevel.CRITICAL }
-        if (highRiskApps.isNotEmpty()) {
-            val appNames = highRiskApps.take(3).joinToString(", ") { it.appName }
+        // 2. SELinux / Root / Storage Encryption Integrity (High)
+        if (!deviceInfo.isStorageEncrypted || deviceInfo.isSeLinuxPermissive) {
             recommendations.add(
                 SecurityRecommendation(
-                    id = "rec_high_risk_apps",
-                    title = "Review ${highRiskApps.size} High-Risk Application${if (highRiskApps.size > 1) "s" else ""}",
+                    id = "rec_os_integrity",
+                    title = "Critical Device Integrity Issue",
                     priority = RecommendationPriority.HIGH,
-                    reason = "Applications ($appNames) request sensitive permissions or exhibit elevated risk indicators.",
-                    action = "Inspect permissions in the Apps menu and uninstall if unneeded.",
+                    reason = buildString {
+                        if (!deviceInfo.isStorageEncrypted) append("Device storage is not encrypted (${deviceInfo.storageEncryptionStatus}). ")
+                        if (deviceInfo.isSeLinuxPermissive) append("SELinux is running in Permissive mode, weakening app sandbox boundaries.")
+                    }.trim(),
+                    action = "Review Device Security diagnostics and restore stock OS protections.",
+                    relatedScreenRoute = "device_security"
+                )
+            )
+        }
+
+        // 3. Harmful Applications (High)
+        val harmfulApps = userApps.filter { it.verdict == AppVerdict.HARMFUL }
+        if (harmfulApps.isNotEmpty()) {
+            val appNames = harmfulApps.take(3).joinToString(", ") { it.appName }
+            val grantedHarmfulCount = harmfulApps.sumOf { it.grantedHarmfulPermissions.size }
+            recommendations.add(
+                SecurityRecommendation(
+                    id = "rec_harmful_apps",
+                    title = "Review ${harmfulApps.size} Harmful Application${if (harmfulApps.size > 1) "s" else ""}",
+                    priority = RecommendationPriority.HIGH,
+                    reason = "Harmful apps ($appNames) hold $grantedHarmfulCount granted harmful permission(s) or dangerous APK/sideload indicators.",
+                    action = "Open App Security, inspect which permissions are harmful, and revoke or uninstall.",
                     relatedScreenRoute = "apps"
                 )
             )
         }
 
-        // 3. Audio & Microphone Access (Medium)
-        val micApps = userApps.filter { it.requestedPermissions.contains("android.permission.RECORD_AUDIO") }
-        if (micApps.size >= 3) {
+        // 4. Active Privileged Services (Accessibility / Device Admin / Notification Listeners)
+        val totalPrivileged = deviceInfo.activeAccessibilityServices.size +
+            deviceInfo.activeDeviceAdmins.size +
+            deviceInfo.activeNotificationListeners.size
+        if (totalPrivileged > 0) {
+            val activeNames = (deviceInfo.activeAccessibilityServices +
+                deviceInfo.activeDeviceAdmins +
+                deviceInfo.activeNotificationListeners).distinct().take(3).joinToString(", ")
             recommendations.add(
                 SecurityRecommendation(
-                    id = "rec_microphone",
-                    title = "Review Microphone Permissions",
-                    priority = RecommendationPriority.MEDIUM,
-                    reason = "${micApps.size} installed user applications have requested microphone recording permission.",
-                    action = "Audit which apps legitimately require microphone access.",
-                    relatedScreenRoute = "permissions"
+                    id = "rec_privileged_services",
+                    title = "Audit Active Privileged Apps ($activeNames)",
+                    priority = RecommendationPriority.HIGH,
+                    reason = "Third-party apps with active Accessibility, Device Admin, or Notification Listener access can read OTPs, control taps, or block uninstallation.",
+                    action = "Review active services in Device Security & App Details.",
+                    relatedScreenRoute = "device_security"
                 )
             )
         }
 
-        // 4. SMS & Call Log Access (Medium/High)
-        val smsApps = userApps.filter {
-            it.requestedPermissions.any { perm -> perm.contains("SMS") }
+        // 5. Granted SMS Access (High)
+        val smsGrantedApps = userApps.filter { app ->
+            app.grantedPermissions.any { it.contains("SMS") }
         }
-        if (smsApps.isNotEmpty()) {
+        if (smsGrantedApps.isNotEmpty()) {
             recommendations.add(
                 SecurityRecommendation(
                     id = "rec_sms",
-                    title = "Audit SMS & 2FA Access",
+                    title = "Audit Granted SMS & 2FA Access",
                     priority = RecommendationPriority.HIGH,
-                    reason = "${smsApps.size} non-system application(s) request SMS access, which can intercept verification codes.",
-                    action = "Ensure only your primary SMS app has SMS permissions.",
+                    reason = "${smsGrantedApps.size} user app(s) actively hold granted SMS permissions, which can read or intercept verification codes.",
+                    action = "Ensure only your primary SMS messaging app has SMS access.",
                     relatedScreenRoute = "permissions"
                 )
             )
         }
 
-        // 5. USB Debugging & Developer Options (Medium)
-        if (deviceInfo.isAdbEnabled || deviceInfo.isDeveloperOptionsEnabled) {
+        // 6. Sideloaded Apps & Unknown Installers (Medium)
+        val sideloadedApps = userApps.filter { it.isSideloaded }
+        if (sideloadedApps.isNotEmpty() || deviceInfo.unknownSourcesInstallers.isNotEmpty()) {
             recommendations.add(
                 SecurityRecommendation(
-                    id = "rec_dev_options",
-                    title = "Disable USB Debugging & Dev Options",
+                    id = "rec_sideloaded",
+                    title = "Verify ${sideloadedApps.size} Sideloaded App(s)",
                     priority = RecommendationPriority.MEDIUM,
-                    reason = "USB debugging permits arbitrary command execution and APK installation via connected computers.",
-                    action = "Turn off USB Debugging in Developer Options when not testing.",
-                    relatedScreenRoute = "device"
+                    reason = "Apps installed outside Google Play or trusted OEM stores bypass automated Play Store security vetting.",
+                    action = "Verify origin of sideloaded apps and disable 'Install unknown apps' for unused installers.",
+                    relatedScreenRoute = "apps"
                 )
             )
         }
 
-        // 6. Security Patch Update (Medium / High)
+        // 7. USB / Wireless Debugging & Developer Options (Medium)
+        if (deviceInfo.isAdbEnabled || deviceInfo.isWirelessAdbEnabled || deviceInfo.isDeveloperOptionsEnabled) {
+            recommendations.add(
+                SecurityRecommendation(
+                    id = "rec_dev_options",
+                    title = "Disable ADB Debugging & Dev Options",
+                    priority = RecommendationPriority.MEDIUM,
+                    reason = "USB/Wireless debugging permits command execution and APK installation from connected computers.",
+                    action = "Turn off USB/Wireless Debugging in Developer Options when not testing.",
+                    relatedScreenRoute = "device_security"
+                )
+            )
+        }
+
+        // 8. Security Patch Update (Medium / High)
         val patchAge = deviceInfo.patchAgeDays
         if (patchAge != null && patchAge > 90) {
             val priority = if (patchAge > 180) RecommendationPriority.HIGH else RecommendationPriority.MEDIUM
@@ -107,22 +145,7 @@ object SecurityRecommendationEngine {
             )
         }
 
-        // 7. Legacy Target SDK (Low / Medium)
-        val legacyApps = userApps.filter { it.targetSdk != null && it.targetSdk < 31 }
-        if (legacyApps.isNotEmpty()) {
-            recommendations.add(
-                SecurityRecommendation(
-                    id = "rec_legacy_apps",
-                    title = "Review ${legacyApps.size} Outdated Application${if (legacyApps.size > 1) "s" else ""}",
-                    priority = RecommendationPriority.LOW,
-                    reason = "These apps target older Android versions and bypass modern privacy indicators and scoped storage protections.",
-                    action = "Check Google Play Store for updated versions.",
-                    relatedScreenRoute = "apps"
-                )
-            )
-        }
-
-        // 8. General Hygiene Baseline (Low)
+        // 9. General Hygiene Baseline (Low)
         recommendations.add(
             SecurityRecommendation(
                 id = "rec_passwords",

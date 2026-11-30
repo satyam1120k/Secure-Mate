@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.securemate.domain.model.AppVerdict
 import com.example.securemate.domain.model.RiskLevel
 import com.example.securemate.ui.components.SecurityCard
 import com.example.securemate.ui.components.SecurityScoreGauge
@@ -65,6 +67,7 @@ import com.example.securemate.ui.navigation.Screen
 import com.example.securemate.ui.theme.CyanAccent
 import com.example.securemate.ui.theme.CyanPrimary
 import com.example.securemate.ui.theme.SecurityGreen
+import com.example.securemate.ui.viewmodel.AppFilter
 import com.example.securemate.ui.viewmodel.ScanViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -176,22 +179,22 @@ fun ScanScreen(
 
                 // Scan checklist animation items
                 ScanStageItem(
-                    label = "App manifest & package signatures",
+                    label = "APK binaries, certificates & install sources",
                     isCompleted = assessmentState.scanProgress >= 0.35f,
                     isActive = assessmentState.scanProgress < 0.35f
                 )
                 ScanStageItem(
-                    label = "Permission privileges & background access",
+                    label = "Granted permissions & active special privileges",
                     isCompleted = assessmentState.scanProgress >= 0.55f,
                     isActive = assessmentState.scanProgress in 0.35f..0.55f
                 )
                 ScanStageItem(
-                    label = "Device hardware keystore & OS patch",
+                    label = "Device encryption, SELinux, root & network audit",
                     isCompleted = assessmentState.scanProgress >= 0.75f,
                     isActive = assessmentState.scanProgress in 0.55f..0.75f
                 )
                 ScanStageItem(
-                    label = "Risk scoring engine & recommendations",
+                    label = "Secure vs. harmful verdict & recommendations",
                     isCompleted = assessmentState.scanProgress >= 0.95f,
                     isActive = assessmentState.scanProgress >= 0.75f
                 )
@@ -223,21 +226,49 @@ fun ScanScreen(
 
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    // Summary Results Card
+                    // Summary Results Card (clickable metrics)
                     SecurityCard {
                         Column {
                             Row(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                ResultMetricItem(label = "Apps Audited", value = assessmentState.scannedApps.size.toString())
-                                val highRisk = assessmentState.scannedApps.count {
-                                    !it.isSystemApp && (it.riskLevel == RiskLevel.HIGH || it.riskLevel == RiskLevel.CRITICAL)
-                                }
-                                ResultMetricItem(label = "High Risk Apps", value = highRisk.toString())
-                                ResultMetricItem(label = "Recommendations", value = assessmentState.recommendations.size.toString())
+                                val userApps = assessmentState.scannedApps.filter { !it.isSystemApp }
+                                val secureApps = userApps.count { it.verdict == AppVerdict.SECURE }
+                                val harmfulApps = userApps.count { it.verdict == AppVerdict.HARMFUL }
+                                ResultMetricItem(
+                                    label = "Secure Apps",
+                                    value = secureApps.toString(),
+                                    onClick = {
+                                        viewModel.requestAppFilter(AppFilter.SECURE)
+                                        onNavigate(Screen.AppList.route)
+                                    }
+                                )
+                                ResultMetricItem(
+                                    label = "Harmful Apps",
+                                    value = harmfulApps.toString(),
+                                    onClick = {
+                                        viewModel.requestAppFilter(AppFilter.HARMFUL)
+                                        onNavigate(Screen.AppList.route)
+                                    }
+                                )
+                                ResultMetricItem(
+                                    label = "Recommendations",
+                                    value = assessmentState.recommendations.size.toString(),
+                                    onClick = { onNavigate(Screen.Recommendations.route) }
+                                )
                             }
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    OutlinedButton(
+                        onClick = { onNavigate(Screen.DeviceSecurity.route) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Inspect Device Security Details (${score.deviceScore}/25)")
                     }
 
                     Spacer(modifier = Modifier.height(24.dp))
@@ -334,8 +365,18 @@ fun ScanStageItem(
 }
 
 @Composable
-fun ResultMetricItem(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+fun ResultMetricItem(
+    label: String,
+    value: String,
+    onClick: (() -> Unit)? = null
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
         Text(text = value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
